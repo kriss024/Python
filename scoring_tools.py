@@ -73,7 +73,7 @@ def woe_table_to_dict(df: pd.DataFrame) -> dict:
 # ~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
 def rules_table_to_sql(df_classing_woe: pd.DataFrame,
-                       column: str = 'Class',
+                       column: str = "class",
                        else_val: Any = -1,
                        new_line_char: str = '\t'
                        ) -> str:
@@ -341,7 +341,7 @@ def create_numeric_classing_rules(
     if null_separate:
         null_class = 0
         all_rules.append(f'{column} IS NULL')
-        rules_dict["Class"] = [null_class]
+        rules_dict["class"] = [null_class]
         rules_dict["Low"] = [None]
         rules_dict["High"] = [None]
 
@@ -349,23 +349,23 @@ def create_numeric_classing_rules(
 
             if i == 1:
                 all_rules.append(f'{column} <= {high}')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
 
             if (i > 1) and (i < last_elem):
                 all_rules.append(f'({column} > {low} AND {column} <= {high})')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
 
             if (i > 1) and (i == last_elem):
                 all_rules.append(f'{column} > {low}')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
     else:
-        rules_dict["Class"] = []
+        rules_dict["class"] = []
         rules_dict["Low"] = []
         rules_dict["High"] = []
 
@@ -373,19 +373,19 @@ def create_numeric_classing_rules(
 
             if i == 1:
                 all_rules.append(f'({column} <= {high} OR {column} IS NULL)')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
 
             if (i > 1) and (i < last_elem):
                 all_rules.append(f'({column} > {low} AND {column} <= {high})')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
 
             if (i > 1) and (i == last_elem):
                 all_rules.append(f'{column} > {low}')
-                rules_dict["Class"].append(i)
+                rules_dict["class"].append(i)
                 rules_dict["Low"].append(low)
                 rules_dict["High"].append(high)
 
@@ -395,8 +395,9 @@ def create_numeric_classing_rules(
     rules_df["Name"] = column
     rules_df["ClassingName"] = column_classing
     rules_df["DataType"] = 'numeric'
-    rules_df = rules_df[["Class", "Name", "ClassingName", "DataType", "Attribute", "Categories", "Low", "High"]]
-    rules_df = rules_df.sort_values(by='Class')
+    rules_df["Comment"] = ''
+    rules_df = rules_df[["class", "Name", "ClassingName", "DataType", "Attribute", "Categories", "Low", "High", "Comment"]]
+    rules_df = rules_df.sort_values(by="class")
 
     return rules_df.reset_index(drop=True)
 
@@ -407,7 +408,7 @@ def calculate_quantiles(
     , column: str
     , buckets: int = 20
     , significance: int = 5
-    ) -> list:
+    ) -> np.array:
 
     points = list(np.arange(1, buckets, 1)/buckets)
     quantiles = df[column].dropna().quantile(points, interpolation = 'midpoint')
@@ -459,47 +460,92 @@ def fine_classing_numeric(
 
     return create_numeric_classing_rules(column, f"fc_{column}", array.tolist(), null_separate)
 
+
+#~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
+
+def empty_string_classing() -> pd.DataFrame:
+    return pd.DataFrame(
+        [],
+        columns=[
+            "class",
+            "Name",
+            "ClassingName",
+            "DataType",
+            "Attribute",
+            "Categories",
+            "Low",
+            "High",
+            "Comment",
+        ],
+    )
+
 #~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
 def create_string_classing_rules(
     column: str
     , column_classing: str
-    , df_groups: pd.DataFrame
+    , categories: list
     , null_separate: bool = True
     ) -> pd.DataFrame:
 
-    if null_separate:
-        df_groups["Class"] = df_groups.index + 1
-        df_groups["Categories"] = "'" + df_groups[column].apply(str) + "'"
-        df_groups["Attribute"] = column + " IN " + "(" + df_groups["Categories"] + ")"
-        null_class = 0
-        attr = column + ' IS NULL'
-        null_row = {'Categories': [None], 'Class': [null_class], 'Attribute': [attr]}
-        null_case = pd.DataFrame.from_dict(null_row)
-        rules_df = pd.concat([df_groups, null_case]).sort_values(by='Class')
-        rules_df['Categories'] = rules_df['Categories'].apply(lambda x: [x])
-        rules_df['Name'] = column
-        rules_df['ClassingName'] = column_classing
-        rules_df['DataType'] = 'string'
-        rules_df['Low'] = np.NaN
-        rules_df['High'] = np.NaN
-        rules_df = rules_df[["Class", "Name", "ClassingName", "DataType", "Attribute", "Categories", "Low", "High"]]
-    else:
-        df_groups["Class"] = df_groups.index + 1
-        df_groups["Categories"] = "'" + df_groups[column].apply(str) + "'"
-        df_groups["Attribute"] = np.where(df_groups["Class"] == 1, "(" + column + " IN " + "(" + df_groups["Categories"] + ") OR " + column + " IS NULL)", column + " IN " + "(" + df_groups["Categories"] + ")")
-        rules_df = df_groups.sort_values(by='Class')
-        rules_df['Categories'] = rules_df['Categories'].apply(lambda x: [x])
-        rules_df['Name'] = column
-        rules_df['ClassingName'] = column_classing
-        rules_df['DataType'] = 'string'
-        rules_df['Low'] = np.NaN
-        rules_df['High'] = np.NaN
-        rules_df = rules_df[["Class", "Name", "ClassingName", "DataType", "Attribute", "Categories", "Low", "High"]]
+    rules_df = empty_string_classing()
 
-    rules_df = rules_df.sort_values(by='Class')
+    for i, val in enumerate(categories):
+        class_num = [i + 1]
+        low = [np.NaN]
+        high = [np.NaN]
+        val_str = ", ".join([f"'{x}'" for x in val])
+        attr = [f"{column} IN ({val_str})"]
+        new_row = {
+            "class": class_num,
+            "Name": [column],
+            "ClassingName": [column_classing],
+            "DataType": ["string"],
+            "Attribute": attr,
+            "Categories": [val],
+            "Low": low,
+            "High": high,
+            "Comment": [""],
+        }
+        rules_df = pd.concat([rules_df, pd.DataFrame(new_row)])
+
+    if null_separate:
+        new_row = {
+            "class": [0],
+            "Name": [column],
+            "ClassingName": [column_classing],
+            "DataType": ["string"],
+            "Attribute": [f"{column} IS NULL"],
+            "Categories": [[None]],
+            "Low": [np.NaN],
+            "High": [np.NaN],
+            "Comment": [""],
+        }
+        rules_df = pd.concat([rules_df, pd.DataFrame(new_row)])
+    else:
+        attr = rules_df.iloc[0, 4]
+        attr += f" OR {column} IS NULL"
+        attr = f"({attr})"
+        rules_df.iloc[0, 4] = attr
+
+    rules_df = rules_df.sort_values(by="class")
 
     return rules_df.reset_index(drop=True)
+
+#~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
+
+def fine_classing_string_list(
+    df: pd.DataFrame
+    , column: str
+    , target_col: str
+    , target_ascending: bool = False
+) -> list:
+
+    df_groups = df.groupby(column, as_index = False, dropna = True)[target_col].mean()
+    df_groups = df_groups.sort_values(by = target_col, ascending = target_ascending)
+    categories = [[x] for x in df_groups[column].tolist()]
+
+    return categories
 
 #~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
@@ -511,11 +557,9 @@ def fine_classing_string(
     , target_ascending: bool = False
 ) -> pd.DataFrame:
 
-    df_groups = df.groupby(column, as_index = False, dropna = True)[target_col].mean()
-    df_groups = df_groups.sort_values(by = target_col, ascending = target_ascending)
-    df_groups = df_groups.reset_index(drop = True)
+    categories = fine_classing_string_list(df, column, target_col, target_ascending)
 
-    return create_string_classing_rules(column, f"fc_{column}", df_groups, null_separate)
+    return create_string_classing_rules(column, f"fc_{column}", categories, null_separate)
 
 #~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
@@ -593,6 +637,33 @@ def coarse_classing_numeric(
 
 #~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
+def coarse_classing_string_list(
+    df: pd.DataFrame
+    , column: str
+    , target_col: str
+    , coarse_classes: int = 3
+    , target_ascending: bool = False
+    ) -> list:
+
+    unique_values = pandas_unique_values(df, column)
+
+    if (len(unique_values) <= coarse_classes):
+        return fine_classing_string_list(df, column, target_col, target_ascending)
+
+    else:
+        woe_table = calculate_woe(df, column, target_col)
+        woe_table['WoE'] = woe_table['WoE'].fillna(0)
+
+        X = woe_table['WoE'].values.reshape(-1, 1)
+        kmeans = KMeans(n_clusters = coarse_classes, random_state = 42, n_init = "auto").fit(X)
+        woe_table['Cluster'] = kmeans.predict(X)
+
+        categories = woe_table.groupby('Cluster', sort=False)['Category'].apply(list).tolist()
+
+        return categories
+
+#~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
+
 def coarse_classing_string(
     df: pd.DataFrame
     , column: str
@@ -602,34 +673,9 @@ def coarse_classing_string(
     , null_separate: bool = False
     ) -> pd.DataFrame:
 
-    unique_values = pandas_unique_values(df, column)
+    categories = coarse_classing_string_list(df, column, target_col, coarse_classes, target_ascending)
 
-    if (len(unique_values) <= coarse_classes):
-        df_classing = fine_classing_string(df, column, target_col, null_separate)
-        df_classing["ClassingName"] = f"cc_{column}"
-
-        return df_classing
-    else:
-        woe_table = calculate_woe(df, column, target_col)
-        woe_table['WoE'] = woe_table['WoE'].fillna(0)
-
-        X = woe_table['WoE'].values.reshape(-1, 1)
-        kmeans = KMeans(n_clusters = coarse_classes, random_state = 42, n_init = "auto").fit(X)
-        woe_table['Cluster'] = kmeans.predict(X)
-
-        df_groups = woe_table.groupby("Cluster", as_index = False, dropna = False).agg({"Count": "sum", "Events": "sum"})
-        df_groups["Bad_Rate"] =  df_groups["Events"] / df_groups["Count"]
-        df_groups = df_groups.sort_values(by = "Bad_Rate", ascending = target_ascending)
-        df_groups = df_groups.reset_index(drop = True)
-        df_groups["Class"] = df_groups.index + 1
-        df_groups = df_groups[["Cluster", "Class"]]
-        df_merged = pd.merge(woe_table, df_groups, on='Cluster', how='inner')
-        df_groups = df_merged.groupby('Class', as_index = False)['Category'].agg(list)
-        df_groups["Category_str"] = df_groups['Category'].apply(lambda x: ', '.join([f"'{str(i)}'" for i in x]))
-        df_groups[column] = df_groups["Category_str"].str.strip('"\'')
-        df_groups = df_groups.drop(['Category', 'Category_str'], axis = 1)
-
-        return create_string_classing_rules(column, f"cc_{column}", df_groups, null_separate)
+    return create_string_classing_rules(column, f"cc_{column}", categories, null_separate)
 
 #~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.~.
 
